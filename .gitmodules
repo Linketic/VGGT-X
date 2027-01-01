@@ -1,3 +1,6 @@
 [submodule "viser"]
 	path = viser
 	url = https://github.com/nerfstudio-project/viser.git
+[submodule "third_party/gsplat"]
+	path = third_party/gsplat
+	url = https://github.com/nerfstudio-project/gsplat.git

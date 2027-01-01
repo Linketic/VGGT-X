@@ -1,0 +1,15 @@
+# 3DGS training and evaluation. Install after requirements.txt with --no-build-isolation.
+imageio
+scikit-learn
+tyro
+torchmetrics[image]==1.7.4
+tensorboard
+PyYAML
+nerfview==0.1.3
+splines
+ninja
+jaxtyping
+rich>=12
+fused-ssim @ git+https://github.com/rahul-goel/fused-ssim.git@328dc9836f513d00c4b5bc38fe30478b4435cbb5
+
+# Only for --omega_cp > 1, install MagiAttention v1.0.5 and debugpy (see README).

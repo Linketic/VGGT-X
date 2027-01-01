@@ -155,5 +155,12 @@ skyseg.onnx
 data
 notebooks
 scripts
+/checkpoints/
+tests/*
+!tests/check_scene_export.py
+!tests/check_omega_parallel.py
 cub-1.10.0
 *.html
+/gs_reconstruction/*
+materials
+outputs

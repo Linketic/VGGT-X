@@ -116,19 +116,7 @@ def extract_conf_mask(match_outputs, depth_conf, base_image_path_list):
     return conf_mask
 
 @torch.inference_mode()
-def extract_matches(extrinsic, intrinsic, images, depth_conf, base_image_path_list, max_query_pts=4096, batch_size=128, err_range=20):
-
-    xfeat = torch.hub.load('verlab/accelerated_features', 'XFeat', pretrained=True, top_k=max_query_pts)
-
-    pairs, pairs_cnt = image_pair_candidates(extrinsic, 30, unique_pairs=True)
-    print("Total candidate image pairs found: ", pairs_cnt)
-
-    indexes_i = list(range(len(base_image_path_list)-1))  # the last image 
-    indexes_j = [pairs[idx_i] for idx_i in indexes_i]
-    indexes_i = [np.array([idx_i] * len(indexes_j[idx_i])) for idx_i in indexes_i]
-    indexes_i = np.concatenate(indexes_i).tolist()
-    indexes_j = np.concatenate(indexes_j).tolist()
-
+def match_image_pairs(xfeat, images, indexes_i, indexes_j, batch_size):
     matches_list = []
 
     for i in tqdm(range(0, len(indexes_i), batch_size), desc="Matching image pairs..."):
@@ -144,7 +132,26 @@ def extract_matches(extrinsic, intrinsic, images, depth_conf, base_image_path_li
         if len(images_i) == 1:
             matches_batch = [torch.concatenate([torch.tensor(matches_batch[0], device=images_i.device), 
                                                 torch.tensor(matches_batch[1], device=images_i.device)], dim=-1)]
-        matches_list.extend(matches_batch)
+        matches_list.extend(match.cpu() for match in matches_batch)
+
+    return matches_list
+
+
+@torch.inference_mode()
+def extract_matches(extrinsic, intrinsic, images, depth_conf, base_image_path_list, max_query_pts=4096, batch_size=128, err_range=20, *, image_pairs=None):
+
+    xfeat = torch.hub.load('verlab/accelerated_features', 'XFeat', pretrained=True, top_k=max_query_pts)
+
+    if image_pairs is None:
+        pairs, _ = image_pair_candidates(extrinsic, 30, unique_pairs=True)
+        image_pairs = [(i, j) for i, neighbors in pairs.items() for j in neighbors]
+    print("Total candidate image pairs found: ", len(image_pairs))
+    indexes_i, indexes_j = map(list, zip(*image_pairs)) if image_pairs else ([], [])
+    matches_list = match_image_pairs(xfeat, images, indexes_i, indexes_j, batch_size)
+    usable = [(i, j, m) for i, j, m in zip(indexes_i, indexes_j, matches_list) if len(m)]
+    if not usable:
+        return None
+    indexes_i, indexes_j, matches_list = zip(*usable)
 
     num_matches = [len(m) for m in matches_list]
 
@@ -254,8 +261,10 @@ def pose_optimization(match_outputs,
     
     torch.cuda.empty_cache()
     
-    if lr_base is None or lr_end is None:
-        lr_base, lr_end = get_default_lr(match_outputs["epipolar_err"])
+    if lr_base is None:
+        lr_base, _ = get_default_lr(match_outputs["epipolar_err"])
+    if lr_end is None:
+        lr_end = lr_base / 10
     
     with torch.no_grad():
         imsizes = torch.tensor([images.shape[-1], images.shape[-2]]).float()
@@ -303,7 +312,10 @@ def pose_optimization(match_outputs,
     corr_points_j = corr_points_j.to(device)
     corr_weight_valid = corr_weights.to(device)
     corr_weight_valid = corr_weight_valid**(0.5)
-    corr_weight_valid /= corr_weight_valid.mean()
+    normalizer = corr_weight_valid.mean()
+    if not torch.isfinite(normalizer) or normalizer <= 0:
+        return extrinsic, intrinsic
+    corr_weight_valid /= normalizer
 
     params = [{
         "params": [
@@ -344,6 +356,8 @@ def pose_optimization(match_outputs,
         err = kornia.geometry.symmetrical_epipolar_distance(corr_points_i, corr_points_j, Fm, squared=False, eps=1e-08)
         loss = (err * corr_weight_valid.squeeze(-1)).mean() * lambda_epi
 
+        if not torch.isfinite(loss):
+            return extrinsic, intrinsic
         loss_list.append(loss.item())
 
         loss.backward()
@@ -360,7 +374,11 @@ def pose_optimization(match_outputs,
         plt.savefig(f"{target_scene_dir}/loss_curve_pose_opt.png")
 
     
-    output_extrinsic = w2cam[:, :3, :4].detach().cpu().numpy()
-    output_intrinsic = K[:, :3, :3].detach().cpu().numpy()
+    with torch.no_grad():
+        K, (w2cam, _) = make_K_cam_depth(log_focals, pps, tvec, qvec, min_focals, max_focals, imsizes)
+        if not torch.isfinite(w2cam).all() or not torch.isfinite(K).all():
+            return extrinsic, intrinsic
+    output_extrinsic = w2cam[:, :3, :4].cpu().numpy()
+    output_intrinsic = K[:, :3, :3].cpu().numpy()
 
     return output_extrinsic, output_intrinsic

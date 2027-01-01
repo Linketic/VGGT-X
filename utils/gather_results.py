@@ -24,8 +24,10 @@ def gather_results(output_dir, format_float=False, result_filename='results.txt'
                             metrics[key.strip()] = value.strip()
                 metrics['folder'] = os.path.basename(subdir)
                 data.append(metrics)
-        else:
-            print(f"Warning: {result_filename} not found in {subdir}")
+
+    if not data:
+        print(f"No {result_filename} under {output_dir}. Skipping CSV summary.")
+        return
 
     # Convert to DataFrame
     df = pd.DataFrame(data)
@@ -48,14 +50,10 @@ def gather_results(output_dir, format_float=False, result_filename='results.txt'
     df_final = pd.concat([df_sorted, pd.DataFrame([avg_row, std_row])], ignore_index=True)
     df_final = df_final[cols]  # Ensure column order
 
-    # Apply float formatting to 4 significant digits if requested
-    if format_float:
-        df_final[numeric_cols] = df_final[numeric_cols].applymap(lambda x: float(f"{x:.4g}") if pd.notnull(x) else x)
-
     # Save to CSV in the output_dir
     file_name = result_filename.split('.')[0]
     output_csv = os.path.join(output_dir, f'aggregated_{file_name}.csv')
-    df_final.to_csv(output_csv, index=False)
+    df_final.to_csv(output_csv, index=False, float_format="%.4g" if format_float else None)
     print(f"Saved aggregated results with summary to {output_csv}")
 
 # Use argparse to pass in output_dir

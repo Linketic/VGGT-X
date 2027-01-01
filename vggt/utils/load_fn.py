@@ -93,7 +93,7 @@ def load_and_preprocess_images_square(image_path_list, target_size=1024):
 
     return images, original_coords
 
-def load_and_preprocess_images_ratio(image_path_list, target_size=None):
+def load_and_preprocess_images_ratio(image_path_list, target_size=None, patch_size=14):
     """
     Load and preprocess images by resizing to target size while maintaining aspect ratio.
     Also returns the position information of original pixels after transformation.
@@ -124,14 +124,14 @@ def load_and_preprocess_images_ratio(image_path_list, target_size=None):
     # Get original dimensions
     width, height = img.size
 
-    # Make the largest dimension 518px while maintaining aspect ratio
+    # Resize the longest side and align the shorter side to the patch grid.
     if target_size is not None:
         if width >= height:
             new_width = target_size
-            new_height = round(height * (new_width / width) / 14) * 14  # Make divisible by 14
+            new_height = max(patch_size, round(height * (new_width / width) / patch_size) * patch_size)
         else:
             new_height = target_size
-            new_width = round(width * (new_height / height) / 14) * 14  # Make divisible by 14
+            new_width = max(patch_size, round(width * (new_height / height) / patch_size) * patch_size)
     else:
         new_width = width
         new_height = height

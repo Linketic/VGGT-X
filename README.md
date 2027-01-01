@@ -1,175 +1,372 @@
+<h1 align="center">
+  <img src="assets/72.png" width="32" alt=""> VGGT-X: From Scalable 3D Foundation Model Inference to COLMAP-Free Gaussian Splatting
+</h1>
 <p align="center">
-  <h1 align="center"><strong> <img src="assets/72.png" width="30" height="30">  VGGT-X: When VGGT Meets Dense Novel View Synthesis</strong></h1>
-
-  <p align="center">
-    <em>Institute of Automation, Chinese Academy of Sciences; University of Chinese Academy of Sciences; Linketic</em>
-  </p>
-
+  Yang Liu<sup>1,2,3</sup> · Chuanchen Luo<sup>4,3</sup> · Zimo Tang<sup>5</sup> · Junran Peng<sup>6,3</sup> · Zhaoxiang Zhang<sup>1,2</sup>
+</p>
+<p align="center">
+  <sup>1</sup>NLPR, MAIS, Institute of Automation, Chinese Academy of Sciences<br>
+  <sup>2</sup>University of Chinese Academy of Sciences · <sup>3</sup>Linketic · <sup>4</sup>Shandong University<br>
+  <sup>5</sup>Huazhong University of Science and Technology · <sup>6</sup>University of Science and Technology Beijing
 </p>
 
-<div id="top" align="center">
-
-[![arXiv](https://img.shields.io/badge/arXiv-2509.25191-b31b1b.svg)](http://arxiv.org/abs/2509.25191)
-[![](https://img.shields.io/badge/%F0%9F%9A%80%20-Project%20Page-blue)](https://dekuliutesla.github.io/vggt-x.github.io/)
-![GitHub Repo stars](https://img.shields.io/github/stars/Linketic/VGGT-X)
-
-</div>
-
 <div align="center">
-    <img src="assets/teaser.png">
+
+[![arXiv](https://img.shields.io/badge/arXiv-2509.25191-b31b1b.svg)](https://arxiv.org/abs/2509.25191)
+[![Project page](https://img.shields.io/badge/Project%20Page-blue)](https://dekuliutesla.github.io/vggt-x.github.io/)
+![GitHub stars](https://img.shields.io/github/stars/Linketic/VGGT-X)
+
+[News](#news) · [Quick start](#quick-start) · [Viewer](#view-the-reconstruction) · [3DGS](#train-and-evaluate-3d-gaussians) · [Multi-GPU](#multi-gpu-workflows) · [Options](#command-line-options) · [Citation](#citation)
+
 </div>
 
+**VGGT-X turns overlapping photos into a 3D Gaussian scene without running COLMAP.** Start with uncalibrated images, inspect the predicted cameras and point cloud, then train 3D Gaussians to render new views. You can also use the exported COLMAP files in another pipeline.
+
+![VGGT-X reconstruction and novel view synthesis examples](assets/teaser.png)
+
+<a id="news"></a>
 
 ## 📰 News
-**[2025.10.26]** Code of VGGT-X had been released!
 
-**[2025.09.30]** Paper release of our VGGT-X on arXiv!
+- **2027-01-01** · Added parallel VGGT-Ω inference, track-based translation refinement and gsplat training.
+- **2026-12-22** · [arXiv v3](https://arxiv.org/abs/2509.25191v3) is online with a new title, scaling experiments and updated results on Mip-NeRF 360, Tanks and Temples and CO3Dv2.
+- **2025-10-26** · Released the VGGT-X code.
+- **2025-09-29** · Submitted the [first version](https://arxiv.org/abs/2509.25191v1) to arXiv.
 
+<a id="how-it-works"></a>
 
-## 💡 Overview
+## 🔍 How it works
 
-<div align="center">
-    <img src='assets/pipeline.png'/>
-</div>
+1. **Predict cameras and depth.** VGGT-Ω processes the input views together. For large scenes, sequence and context parallelism split cross-view attention across GPUs.
+2. **Refine the cameras.** Global alignment (GA) uses weighted XFeat matches to refine camera poses and intrinsics, then tracks features across views to improve camera spacing.
+3. **Train 3D Gaussians.** The default example uses matched pixels to initialize the point cloud. The gsplat trainer jointly optimizes the Gaussians and camera poses, then evaluates held-out views.
 
-<b>VGGT-X</b> takes dense multi-view images as input. It first uses memory-efficient VGGT to losslessly predict 3D key attributes. Then, a fast global alignment module refines the predicted camera poses and point clouds. Finally, a robust joint pose and 3DGS training pipeline is applied to produce high-fidelity novel view synthesis.
+<details>
+<summary>View the pipeline</summary>
 
-## ⚡ Quick Start
+![VGGT-X pipeline](assets/pipeline.png)
 
-First, clone this repository to your local machine, and install the dependencies. 
+</details>
+
+<a id="quick-start"></a>
+
+## 🚀 Quick start
+
+Use one NVIDIA GPU on Linux to reconstruct your own scene. You can run the viewer with the same installation. Only [3DGS training and evaluation](#train-and-evaluate-3d-gaussians) need the extra CUDA build tools.
+
+### 1. Install
 
 ```bash
-git clone --recursive https://github.com/Linketic/VGGT-X.git 
+git clone --recursive https://github.com/Linketic/VGGT-X.git
 cd VGGT-X
-conda create -n vggt_x python=3.10
+conda create -n vggt_x python=3.11 pip -y
 conda activate vggt_x
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-Now, put the image collection to path/to/your/scene/images. Please ensure that the images are stored in `/YOUR/SCENE_DIR/images/`. This folder should contain only the images. Then run the model and get COLMAP results:
+Run the remaining commands from the repository root. The base environment uses PyTorch 2.7.1 and TorchVision 0.22.1 for CUDA 12.6.
+
+### 2. Prepare the weights and images
+
+Download `vggt_omega_1b_512.pt` from [Meta VGGT-Ω](https://huggingface.co/facebook/VGGT-Omega). Create the folders below, then place the checkpoint in `checkpoints/` and your photos in `images/`. We use `courtyard` as an example name for your scene.
 
 ```bash
-python demo_colmap.py --scene_dir /YOUR/SCENE_DIR --shared_camera --use_ga
+mkdir -p checkpoints data/scenes/courtyard/images
 ```
 
-The reconstruction result (camera parameters and 3D points) will be automatically saved under `/YOUR/SCENE_DIR_vggt_x/sparse/` in the COLMAP format (currently only supports `PINHOLE` camera type), such as:
-
-``` 
-SCENE_DIR/
-  └── images/
-SCENE_DIR_vggt_x/
-  ├── images/
-  └── sparse/
-      ├── cameras.bin
-      ├── images.bin
-      └── points3D.bin
+```text
+VGGT-X/
+├── checkpoints/vggt_omega_1b_512.pt
+└── data/scenes/courtyard/images/
+    ├── 0001.jpg
+    ├── 0002.jpg
+    └── ...
 ```
 
-Note that it would soft link everything in `/YOUR/SCENE_DIR/` to the new folder `/YOUR/SCENE_DIR_vggt_x/`, except for the `sparse/` folder. It minimizes additional storage usage and facilitates usage of reconstruction results. If `/YOUR/SCENE_DIR/sparse/` exists, it would take it as ground-truth and save pose and point map evaluation result to `/YOUR/SCENE_DIR_vggt_x/sparse/eval_results.txt`. If you have multiple scenes, don't hesitate to try our provided `colmap_parallel.sh` for parallel running and automatic metrics gathering.
+Use images with the same dimensions. For video frames, use zero-padded names so sorting preserves playback order. The first matching run downloads XFeat through Torch Hub unless it is already cached.
 
-## 🔍 Detailed Usage
+### 3. Reconstruct a scene
 
-<details>
-<summary>Script Parameters</summary>
+Pass the scene folder containing `images/` to `--scene_dir`. This command also saves the camera depths needed for training.
 
-  #### --post_fix
-  Post fix for the output folder (`_vggt_x` by default). You can set any desired name for the output folder.
-  #### --seed
-  Random seed for reproducibility.
-  #### --use_ga
-  If specified, the global alignment will be applied to VGGT output for better reconstruction. The matching results would be saved to `/YOUR/SCENE_DIR_vggt_x/matches.pt`.
-  #### --save_depth
-  If specified, it would save the depth and confidence to `/YOUR/SCENE_DIR_vggt_x/estimated_depths/` and `/YOUR/SCENE_DIR_vggt_x/estimated_confs/` as .npy files.
-  #### --total_frame_num
-  If specified, it would use first the `total_frame_num` images for reconstruction. Otherwise, all images will be considered in processing.
-  #### --chunk_size
-  Chunk size for frame-wise operation in VGGT. Default value is 512. **You can specify a smaller value to release VGGT computation burden**.
-  #### --max_query_pts
-  Maximum query points for XFeat matching. For each pair, XFeat would generate `max_query_pts` matches. If not specified, it is set to 4096 if number of images is less than 500 and 2048 otherwise. **You can specify a smaller value to release GA computation burden**.
-  #### --max_points_for_colmap
-  Maximum number for colmap point cloud. Default value is 500000.
-  #### --shared_camera
-  If specified, it would use shared camera for all images.
-</details>
+```bash
+CUDA_VISIBLE_DEVICES=0 python demo_colmap.py \
+  --scene_dir data/scenes/courtyard \
+  --shared_camera --ga_points --save_camera_depth
+```
 
-<details>
-<summary>NVS Dataset Preparation</summary>
+**Find the results in `data/scenes_vggt_x/courtyard/`.** VGGT-X adds `_vggt_x` to the parent folder and keeps the scene name.
 
-  #### MipNeRF360
-  For novel view synthesis on MipNeRF360, please download the `360_v2.zip` and `360_extra_scenes.zip` from [MipNeRF360](https://jonbarron.info/mipnerf360/).
+| Output | Contents |
+| --- | --- |
+| `sparse/points.ply` | Point cloud for a quick visual check |
+| `sparse/0/` | COLMAP `cameras.bin`, `images.bin` and `points3D.bin` |
+| `camera_depths/` | Camera-space depth and confidence for each image, e.g. `0001.jpg.npz` |
+| `images/` | Links to the original photos. Keep the source files in place. |
+| `matches.pt` | Cached XFeat matches, when available |
 
-  ```bash
-  cd data
-  mkdir MipNeRF360
-  unzip 360_v2.zip -d MipNeRF360
-  unzip 360_extra_scenes.zip -d MipNeRF360
-  ```
-  #### Tanks and Temple (TnT)
-  For reconstruction on TnT dataset, please download the preprocessed [TnT_data](https://huggingface.co/datasets/ZehaoYu/gaussian-opacity-fields/tree/main). More details can be found [here](https://github.com/YuxueYang1204/TrimGS).
+If no matches pass the point selection threshold, remove `--ga_points` and rerun to select points by depth confidence. If the input has both `sparse/0/images.bin` and `sparse/0/points3D.bin`, the runner also writes pose and point cloud metrics to `eval_results.txt`.
 
-  ```bash
-  cd data
-  unzip TNT_GOF.zip
-  ```
+### View the reconstruction
 
-  #### CO3Dv2
-  Following [CF-3DGS](https://github.com/NVlabs/CF-3DGS) and [HT-3DGS](https://github.com/jibo27/3DGS_Hierarchical_Training), we select 5 scenes from CO3Dv2. It can be downloaded from [here](https://pan.baidu.com/s/1_VjuFG7D4cFMSJlnGOy5PQ?pwd=fbwp).
-  Then run:
-  ```bash
-  cd data
-  unzip CO3Dv2.zip
-  ```
-
-  With dataset prepared, you can replace the `$dir` in `colmap_parallel.sh` to your dataset directory and run it to efficiently get inferenced 3D key attributes in COLMAP format. The results can be directly applied integrated for joint pose and 3DGS reconstruction.
-
-</details>
-
-## 💻 Viser 3D Viewer
-
-Considering the loading and processing of hundreds of images cannot be immediately finished, we provide offline visualization through viser.
+Run the viewer and open the URL it prints in your browser.
 
 ```bash
 python colmap_viser.py \
-   -c /YOUR/SCENE_DIR_vggt_x/sparse/0 \
-   -i /YOUR/SCENE_DIR_vggt_x/images \
-   -r /YOUR/SCENE_DIR/sparse/0
+  -c data/scenes_vggt_x/courtyard/sparse/0 \
+  -i data/scenes_vggt_x/courtyard/images
 ```
 
-Note that `-i` and `-r` are optional. Set them when you want to show image along with the camera frustum or compare with the ground truth camera poses.
-
 <details>
-<summary>Click to preview the Viser interactive interface</summary>
+<summary>Viewer preview and controls</summary>
 
-<div align="center">
-    <img src='assets/viser.png'/>
-</div>
+![Viser point cloud and camera preview](assets/viser.png)
+
+- `-c` (`--colmap_path`) selects the binary reconstruction.
+- Omit `-i` (`--images_path`) to hide the photos on the camera frustums. Use `--downsample_factor 1` for full resolution. The default is 2.
+- Use `--no_reorient` to keep the original up direction.
+- Add `-r data/scenes/courtyard/sparse/0` (`--colmap_ref_path`) to overlay reference cameras. Check that image IDs correspond and both scenes share a coordinate frame. The viewer does not align them.
 
 </details>
 
+<a id="train-and-evaluate-3d-gaussians"></a>
 
-## 💕 Integration with Gaussian Splatting
+## 🎨 Train and evaluate 3D Gaussians
 
+### Install the training dependencies
 
-The exported COLMAP files can be directly used with [CityGaussian](https://github.com/Linketic/CityGaussian/blob/main/doc/vggt_x.md) for Gaussian Splatting training. This repo is based on [Gaussian Lightning](https://github.com/yzslab/gaussian-splatting-lightning) and supports various baselines such as MipSplatting and MCMC-3DGS. The guidance for joint pose and 3DGS optimization has also been incorporated in our repo.
+Install a CUDA toolkit matching PyTorch, including `nvcc`, and a C++ compiler. Run these commands in the same environment. The first training run builds the gsplat CUDA extension.
 
-## 🤗 Citation
-If you find this repository useful for your research, please use the following BibTeX entry for citation.
+```bash
+git submodule update --init --recursive third_party/gsplat
+python -m pip install --no-build-isolation -r requirements_optional.txt
+```
 
-    @misc{liu2025vggtxvggtmeetsdense,
-          title={VGGT-X: When VGGT Meets Dense Novel View Synthesis}, 
-          author={Yang Liu and Chuanchen Luo and Zimo Tang and Junran Peng and Zhaoxiang Zhang},
-          year={2025},
-          eprint={2509.25191},
-          archivePrefix={arXiv},
-          primaryClass={cs.CV},
-          url={https://arxiv.org/abs/2509.25191}, 
-    }
+### Train one scene
 
-## Acknowledgements
+Use the **exported scene** as input and choose a **new output directory** for each run. Add `--depth-weight 0` if you skipped camera depth export.
 
-This repo benefits from [VGGT](https://github.com/facebookresearch/vggt), [VGGT-Low-Ram](https://github.com/harry7557558/vggt-low-vram), [MASt3R](https://github.com/naver/mast3r), [PoseDiffusion](https://github.com/facebookresearch/PoseDiffusion), [3RGS](https://github.com/zsh523/3rgs) and many other inspiring works in the community. Thanks for their great work!
+```bash
+CUDA_VISIBLE_DEVICES=0 python gs_train.py \
+  --scene data/scenes_vggt_x/courtyard \
+  --output outputs/courtyard
+```
 
+Open `outputs/courtyard/renders/` to compare held-out photos with the rendered views. See `summary.json` for scores, runtime and Gaussian count. The merged model is `gaussians.ply`.
 
-## License
-See the [LICENSE](./LICENSE.txt) file for details about the license under which this code is made available.
+By default, training holds out views 1, 9, 17, … in ascending COLMAP image ID order. It optimizes the Gaussians and training poses, then freezes the Gaussians and aligns the held-out cameras before scoring. Use `--alignment-steps 0` to evaluate the reconstructed poses directly.
 
+<details>
+<summary>Training files, scene presets and pose metrics</summary>
+
+```text
+outputs/courtyard/
+├── gaussians.ply       # Trained Gaussians merged from all GPUs
+├── ckpts/              # One ckpt_<step>_rank<rank>.pt per GPU
+├── cfg.yml             # Training configuration
+├── data/               # Linked reconstruction and linked or resized images
+├── train_poses.json
+├── test_poses.json
+├── summary.json        # Metrics, timings, and Gaussian count
+├── stats/              # Per-rank training statistics and evaluation metrics
+├── renders/            # Ground truth and test renders side by side
+├── tb/                 # TensorBoard logs
+└── evaluation/         # Created by standalone evaluation
+    ├── stats/          # Recomputed test metrics
+    └── renders/        # Re-rendered test views
+```
+
+The trainer averages the registered cameras’ PINHOLE parameters and scales them to the training resolution. The scene folder name selects a [Gaussian cap and resize factor](gs_train.py). MipNeRF360 presets downsample by 2 or 4 and Tanks and Temples presets by 2. CO3Dv2 and custom scenes keep the original resolution.
+
+If the initial point count exceeds the cap, lower `--max_points_for_colmap` during reconstruction or raise `--gaussian-cap` during training. Add `--reference data/scenes/courtyard` to report pose metrics when the original scene has reference COLMAP poses.
+
+</details>
+
+### Re-evaluate a saved run
+
+Training already scores the scene. To repeat the evaluation, use **one GPU** even for a multi-GPU run. Keep the original images and exported scene accessible through the links in `data/` inside the run directory.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python gs_evaluate.py --run outputs/courtyard
+```
+
+The evaluator loads all final checkpoint shards and the saved test poses. It writes new scores to `outputs/courtyard/evaluation/stats/test_step*.json` and images to `outputs/courtyard/evaluation/renders/`.
+
+<a id="multi-gpu-workflows"></a>
+
+## ⚡ Multi-GPU workflows
+
+**Reconstruct one large scene.** This eight-GPU example uses sequence parallelism with the base installation.
+
+```bash
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 torchrun --standalone --nproc-per-node=8 \
+  demo_colmap.py --scene_dir data/scenes/courtyard \
+  --shared_camera --ga_points --save_camera_depth \
+  --omega_sp 8
+```
+
+**Optional on Hopper GPUs.** To add context parallelism, install [MagiAttention v1.0.5](https://github.com/SandAI-org/MagiAttention/tree/v1.0.5) and run `python -m pip install debugpy`. Replace `--omega_sp 8` above with `--omega_sp 4 --omega_cp 2`.
+
+**Reconstruct multiple scenes.** Put each scene in its own folder under `data/scenes/`, each with an `images/` subdirectory. The script assigns one scene per available GPU and adds `--shared_camera` automatically.
+
+```bash
+DATASET_DIR=data/scenes bash colmap_parallel.sh --ga_points --save_camera_depth
+```
+
+If any scenes have evaluation results, the script writes `data/scenes_vggt_x/aggregated_eval_results.csv`.
+
+**Train one scene on eight GPUs.** Launch with `python`. The trainer starts one process per visible GPU and divides the training budget across them.
+
+```bash
+CUDA_VISIBLE_DEVICES=0,1,2,3,4,5,6,7 python gs_train.py \
+  --scene data/scenes_vggt_x/courtyard \
+  --output outputs/courtyard_8gpu
+```
+
+<a id="command-line-options"></a>
+
+## 🔧 Command-line options
+
+<details>
+<summary>Reconstruction · model, inputs and exports</summary>
+
+| Argument | Default | Effect |
+| --- | --- | --- |
+| `--scene_dir` | Required | Scene folder containing `images/`. |
+| `--model` | `omega` | Choose `omega` or `vggt`. Parallel inference requires `omega`. |
+| `--omega_checkpoint` | `checkpoints/vggt_omega_1b_512.pt` | Path to local VGGT-Ω weights. |
+| `--vggt_checkpoint` | Download VGGT-1B | Use local weights with `--model vggt`. |
+| `--chunk_size` | 256 | Process fewer frames per chunk to reduce VGGT memory use. Applies only to `vggt`. |
+| `--omega_sp` | 1 | Sequence parallelism. The size must divide 16 attention heads. |
+| `--omega_cp` | 1 | [Context parallelism](#multi-gpu-workflows). Set `--nproc-per-node` to `--omega_sp` × `--omega_cp` on a single node. |
+| `--total_frame_num` | All | Use the first N filenames in lexicographic order or the first N entries in the reference `images.bin`. |
+| `--shuffle_input` | Off | Shuffle inputs for inference and restore filename order on export. With reference poses, inference always shuffles and export follows ascending reference image ID. |
+| `--seed` | 42 | Seed for shuffling and sampling. |
+| `--post_fix` | `_vggt_x` | Append a nonempty suffix without slashes to the parent folder name. |
+| `--shared_camera` | Off | Share intrinsics during GA. Export still assigns one PINHOLE camera per image. |
+| `--ga_points` | Off | Select unique pixels at both ends of GA matches with weight above 0.3 and valid depth. |
+| `--max_points_for_colmap` | 500,000 | Randomly subsample the selected initialization points above this limit. |
+| `--save_camera_depth` | Off | Save camera-space Z depth and confidence in `camera_depths/<filename>.npz` for 3DGS. |
+| `--save_depth` | Off | Save per-image normalized inverse depth and original confidence as `.npy` files in `estimated_depths/` and `estimated_confs/`. |
+
+</details>
+
+<details>
+<summary>Global alignment · matching and camera refinement</summary>
+
+`--optimization ga` is the only mode. GA first fits cameras to XFeat matches. It then refines translations with KLT tracks in natural filename order, keeping rotations and intrinsics fixed.
+
+| Argument | Default | Effect |
+| --- | --- | --- |
+| `--max_query_pts` | 4096 below 500 frames, otherwise 2048 | Lower the XFeat query budget to reduce matching work. |
+| `--ga_match_batch_size` | 128 | Image pairs per XFeat batch. |
+| `--ga_temporal_pairs` | Off | Match filename-sorted pairs at gaps of 1, 2, 4, …, 128 frames with a predicted rotation difference below 30°. |
+| `--ga_iterations` | 300 | Epipolar optimization iterations. |
+| `--ga_lr` | Adaptive | Initial learning rate. |
+| `--ga_lr_end` | 10% of initial rate | Final learning rate. |
+| `--no_ga_tracks` | Off | Skip KLT refinement and keep the epipolar result. |
+| `--ga_track_prior` | 8000 | Larger values keep camera centers closer to the initial predictions after origin and baseline alignment. Zero removes the penalty. The solver squares this residual weight. |
+| `--ga_track_iterations` | 8 | Robust solver iterations. |
+| `--ga_track_max_features` | 280 | Maximum new features per frame. |
+| `--ga_track_max_views` | 10 | Maximum views per track. Minimum 3. |
+
+</details>
+
+<details>
+<summary>3DGS · training, depth supervision and evaluation</summary>
+
+| Argument | Default | Use |
+| --- | --- | --- |
+| `--scene DIR` | Required | Exported scene with `images/`, `sparse/0/`, and, for default depth supervision, `camera_depths/`. |
+| `--output DIR` | Required | New directory for this training run. |
+| `--reference DIR` | Omitted | Original scene with reference COLMAP poses in `sparse/0/`. Adds pose metrics to `summary.json`. |
+| `--train-views N` | 30,000 | Total training views across GPUs. Use a positive multiple of the GPU count. The default gives 3,750 steps on eight GPUs. |
+| `--test-every N` | 8 | Hold out registered views 1, 1+N, 1+2N, … in COLMAP ID order. Minimum 2. |
+| `--alignment-steps N` | 10,000 for TnT presets, 5,000 otherwise | Updates to the held-out poses before scoring. Use 0 to score the reconstructed poses directly. |
+| `--gaussian-cap N` | Scene preset, or 1,000,000 for custom scenes | Override the maximum Gaussian count across all GPUs. |
+| `--pre-resized-images DIR` | Resize automatically | Supply images with matching filenames and dimensions for a preset that downsamples the scene. |
+| `--antialiased`, `--no-antialiased` | On | Enable or disable antialiased rasterization. |
+| `--fixed-train-poses` | Off | Freeze training camera poses. Use `--alignment-steps` to control test camera alignment separately. |
+| `--pose-lr RATE` | 0.0001 | Initial learning rate for training and test camera poses. |
+| `--classic-densification` | Off (MCMC) | Use capped gradient-based densification. |
+| `--vanilla-3dgs` | Off | Use standard 3DGS initialization and densification with fixed poses. This mode sets depth weight and alignment steps to 0 and defaults antialiasing to off. |
+| `--depth-weight W` | 0.01 | Initial depth loss weight, cosine-decayed to zero. Set to 0 for RGB-only training. |
+| `--depth-dir DIR` | `<scene>/camera_depths/` | Per-image camera-space depth and confidence archives. Requires a positive depth weight. |
+| `--depth-mode MODE` | `sampled-high-uniform` | Sample high-confidence pixels on a stride-4 grid. Use `high-uniform` for all high-confidence pixels or `all-weighted` to weight all valid pixels by confidence. |
+| `--depth-confidence-quantile Q` | 0.5 | Per-image confidence cutoff for either uniform depth mode, from 0 to 1. |
+
+</details>
+
+<details>
+<summary>CPU installation check</summary>
+
+Use synthetic predictions to verify COLMAP export, image links and depth files without downloading weights. After installing the training dependencies, add `--training` to test resizing, the train/test split and depth loading. These checks skip GPU inference and optimization.
+
+```bash
+PYTHONPATH=. python tests/check_scene_export.py
+```
+
+</details>
+
+<a id="benchmark-datasets"></a>
+
+## 📊 Benchmark datasets
+
+<details>
+<summary>MipNeRF360, Tanks and Temples and CO3Dv2</summary>
+
+Download the archives below into the repository root and run the commands for your dataset. Keep the original scene folder names to use the training presets.
+
+**[MipNeRF360](https://jonbarron.info/mipnerf360/)**
+
+```bash
+mkdir -p data/MipNeRF360
+unzip 360_v2.zip -d data/MipNeRF360
+unzip 360_extra_scenes.zip -d data/MipNeRF360
+```
+
+**[Tanks and Temples](https://huggingface.co/datasets/ZehaoYu/gaussian-opacity-fields/tree/main)** · See [TrimGS](https://github.com/YuxueYang1204/TrimGS) for preprocessing details.
+
+```bash
+mkdir -p data
+unzip TNT_GOF.zip -d data
+```
+
+**[CO3Dv2](https://pan.baidu.com/s/1_VjuFG7D4cFMSJlnGOy5PQ?pwd=fbwp)** · We use five scenes following [CF-3DGS](https://github.com/NVlabs/CF-3DGS) and [HT-3DGS](https://github.com/jibo27/3DGS_Hierarchical_Training).
+
+```bash
+mkdir -p data
+unzip CO3Dv2.zip -d data
+```
+
+</details>
+
+<a id="citation"></a>
+
+## 📖 Citation
+
+If you use VGGT-X in your research, please cite our [paper](https://arxiv.org/abs/2509.25191).
+
+```bibtex
+@misc{liu2026vggtxscalable3dfoundation,
+      title={VGGT-X: From Scalable 3D Foundation Model Inference to COLMAP-Free Gaussian Splatting},
+      author={Yang Liu and Chuanchen Luo and Zimo Tang and Junran Peng and Zhaoxiang Zhang},
+      year={2026},
+      eprint={2509.25191},
+      archivePrefix={arXiv},
+      primaryClass={cs.CV},
+      url={https://arxiv.org/abs/2509.25191},
+}
+```
+
+<a id="acknowledgements"></a>
+
+## 🙏 Acknowledgements
+
+We thank the teams behind [VGGT](https://github.com/facebookresearch/vggt), [VGGT-Ω](https://huggingface.co/facebook/VGGT-Omega), [gsplat](https://github.com/nerfstudio-project/gsplat), [XFeat](https://github.com/verlab/accelerated_features), [VGGT-Low-Ram](https://github.com/harry7557558/vggt-low-vram), [MASt3R](https://github.com/naver/mast3r), [PoseDiffusion](https://github.com/facebookresearch/PoseDiffusion) and [3RGS](https://github.com/zsh523/3rgs) for sharing their work.
+
+<a id="license"></a>
+
+## 📄 License
+
+See the [VGGT-X license](LICENSE.txt). VGGT-Ω retains its upstream [FAIR Noncommercial Research License](vggt_omega/LICENSE).

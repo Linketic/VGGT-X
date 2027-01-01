@@ -171,6 +171,7 @@ def evaluate_auc(pred_se3, gt_se3, device, return_aligned=False):
     Racc_15 = np.mean(rError < 15) * 100
     Tacc_15 = np.mean(tError < 15) * 100
 
+    Auc_5 = calculate_auc_np(rError, tError, max_threshold=5)
     Auc_30 = calculate_auc_np(rError, tError, max_threshold=30)
     print(f"    --  AUC at 30: {Auc_30:.4f}")
 
@@ -181,6 +182,7 @@ def evaluate_auc(pred_se3, gt_se3, device, return_aligned=False):
         'Tacc_5': Tacc_5,
         'Racc_15': Racc_15,
         'Tacc_15': Tacc_15,
+        'Auc_5': Auc_5,
         'Auc_30': Auc_30,
     }
 
